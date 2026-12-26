@@ -10,6 +10,5 @@ captures/
 .cxx
 keystore.properties
 keystore/
-releases/
 *.jks
 *.keystore
