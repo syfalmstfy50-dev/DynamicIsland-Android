@@ -83,6 +83,48 @@ object IslandStateHolder {
         startTickerIfNeeded()
     }
 
+    fun upsertLiveActivity(activity: IslandActivity) {
+        _state.update { current ->
+            val existingIdx = current.activities.indexOfFirst { it.id == activity.id }
+            val updatedList = if (existingIdx >= 0) {
+                current.activities.toMutableList().apply { set(existingIdx, activity) }
+            } else {
+                IslandLayoutCalculator.enforceActivityLimit(current.activities, activity)
+            }
+
+            val nextIndex = if (existingIdx >= 0) {
+                current.activeIndex.coerceIn(0, (updatedList.size - 1).coerceAtLeast(0))
+            } else {
+                updatedList.indexOfFirst { it.id == activity.id }.coerceAtLeast(0)
+            }
+
+            val targetMode = when {
+                current.mode == IslandMode.EXPANDED -> IslandMode.EXPANDED
+                updatedList.size >= 2 -> IslandMode.SPLIT
+                updatedList.size == 1 -> IslandMode.COMPACT
+                else -> IslandMode.IDLE
+            }
+
+            current.copy(
+                activities = updatedList,
+                activeIndex = nextIndex,
+                mode = targetMode
+            )
+        }
+        // Auto-dismiss transient incoming message notifications unless user expanded the card
+        val dismissMs = activity.autoDismissMs
+        if (dismissMs != null && dismissMs > 0L) {
+            scope.launch {
+                delay(dismissMs)
+                val snap = _state.value
+                if (snap.mode != IslandMode.EXPANDED) {
+                    removeActivity(activity.id)
+                }
+            }
+        }
+        startTickerIfNeeded()
+    }
+
     fun simulateSplitDemo() {
         _state.update {
             val list = listOf(ActivitySimulator.music(), ActivitySimulator.timer())
@@ -270,7 +312,7 @@ object IslandStateHolder {
                         ActivityKind.STOPWATCH -> it.isPlaying
                         ActivityKind.SCREEN_RECORD -> it.isPlaying
                         ActivityKind.PHONE_CALL, ActivityKind.WHATSAPP_CALL -> it.isCallActive
-                        ActivityKind.DOWNLOAD -> (it.progress ?: 1f) < 1f
+                        ActivityKind.DOWNLOAD -> it.isSimulated && (it.progress ?: 1f) < 1f
                         else -> false
                     }
                 }
@@ -302,7 +344,7 @@ object IslandStateHolder {
                                     act.copy(elapsedSeconds = act.elapsedSeconds + 1)
                                 } else act
 
-                                ActivityKind.DOWNLOAD -> {
+                                ActivityKind.DOWNLOAD -> if (act.isSimulated) {
                                     val cur = act.progress ?: 0f
                                     val next = (cur + 0.02f).coerceAtMost(1f)
                                     val pct = (next * 100).toInt()
@@ -311,7 +353,7 @@ object IslandStateHolder {
                                         rightText = "$pct%",
                                         subtitle = if (next >= 1f) "اكتمل التحميل ✓" else "%.1f MB / 62.0 MB".format(next * 62f)
                                     )
-                                }
+                                } else act
 
                                 else -> act
                             }

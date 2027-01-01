@@ -6,6 +6,10 @@
 
     <queries>
         <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.ASSIST" />
         </intent>
         <intent>
@@ -38,6 +42,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.quickreply.QuickReplyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.DynamicIsland.Translucent"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+
         <service
             android:name=".service.IslandAccessibilityService"
             android:exported="false"
@@ -49,6 +61,16 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <service
+            android:name=".service.IslandNotificationListenerService"
+            android:exported="false"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
     </application>

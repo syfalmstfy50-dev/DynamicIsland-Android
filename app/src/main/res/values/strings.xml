@@ -3,4 +3,5 @@
     <string name="app_name">Dynamic Island</string>
     <string name="accessibility_service_label">الجزيرة التفاعلية (Dynamic Island)</string>
     <string name="accessibility_service_description">بتستخدم الخدمة دي فقط عشان ترسم الجزيرة التفاعلية فوق مكان الكاميرا الأمامية وتلاحظ لو التطبيق شغال في وضع ملء الشاشة (ألعاب/فيديو) لإخفاء الجزيرة تلقائياً. التطبيق مش بيقرأ أو يجمع أي بيانات شخصية.</string>
+    <string name="notification_listener_label">وصول إشعارات Dynamic Island</string>
 </resources>

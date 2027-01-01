@@ -39,6 +39,11 @@ enum class ActivityKind {
     UNLOCK
 }
 
+enum class AppFilterMode(val labelAr: String) {
+    ALL_EXCEPT_BLOCKED("الكل ماعدا المقفول"),
+    ONLY_SELECTED("التطبيقات المختارة فقط")
+}
+
 enum class AnimationPreset(
     val displayNameAr: String,
     val subtitleAr: String,
@@ -88,7 +93,10 @@ data class IslandActivity(
     val autoDismissMs: Long? = null,
     val privacyMic: Boolean = false,
     val privacyCam: Boolean = false,
-    val quickReplyText: String? = null
+    val quickReplyText: String? = null,
+    val isSimulated: Boolean = true,
+    val canReply: Boolean = false,
+    val artworkVersion: Int = 0
 )
 
 data class CalibrationConfig(
@@ -98,6 +106,25 @@ data class CalibrationConfig(
     val heightDp: Float = 32f,
     val autoDetectCutout: Boolean = true
 )
+
+data class ActivityToggles(
+    val musicEnabled: Boolean = true,
+    val messagesEnabled: Boolean = true,
+    val downloadsEnabled: Boolean = true,
+    val deliveryEnabled: Boolean = true,
+    val rideEnabled: Boolean = true,
+    val sportsEnabled: Boolean = true
+) {
+    fun isAllowed(kind: ActivityKind): Boolean = when (kind) {
+        ActivityKind.MUSIC -> musicEnabled
+        ActivityKind.MESSAGE -> messagesEnabled
+        ActivityKind.DOWNLOAD -> downloadsEnabled
+        ActivityKind.DELIVERY -> deliveryEnabled
+        ActivityKind.RIDE -> rideEnabled
+        ActivityKind.SPORTS -> sportsEnabled
+        else -> true
+    }
+}
 
 data class IslandSettings(
     val enabled: Boolean = true,
@@ -109,8 +136,20 @@ data class IslandSettings(
     val autoHideLandscape: Boolean = false,
     val showIdlePill: Boolean = true,
     val highRefreshRate: Boolean = true,
-    val privacyDotEnabled: Boolean = true
-)
+    val privacyDotEnabled: Boolean = true,
+    val activityToggles: ActivityToggles = ActivityToggles(),
+    val appFilterMode: AppFilterMode = AppFilterMode.ALL_EXCEPT_BLOCKED,
+    val selectedPackages: Set<String> = emptySet(),
+    val blockedPackages: Set<String> = emptySet()
+) {
+    fun isPackageAllowed(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return true
+        return when (appFilterMode) {
+            AppFilterMode.ALL_EXCEPT_BLOCKED -> packageName !in blockedPackages
+            AppFilterMode.ONLY_SELECTED -> selectedPackages.isEmpty() || packageName in selectedPackages
+        }
+    }
+}
 
 data class CutoutInfo(
     val detected: Boolean = false,

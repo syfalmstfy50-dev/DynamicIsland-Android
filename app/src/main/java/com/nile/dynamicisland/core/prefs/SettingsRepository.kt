@@ -7,8 +7,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.nile.dynamicisland.core.model.ActivityToggles
 import com.nile.dynamicisland.core.model.AnimationPreset
+import com.nile.dynamicisland.core.model.AppFilterMode
 import com.nile.dynamicisland.core.model.CalibrationConfig
 import com.nile.dynamicisland.core.model.IslandSettings
 import kotlinx.coroutines.flow.Flow
@@ -33,11 +36,25 @@ class SettingsRepository(private val context: Context) {
         val SHOW_IDLE_PILL = booleanPreferencesKey("show_idle_pill")
         val HIGH_REFRESH_RATE = booleanPreferencesKey("high_refresh_rate")
         val PRIVACY_DOT = booleanPreferencesKey("privacy_dot_enabled")
+
+        // Phase 2: per-activity toggles & app filter
+        val ACT_MUSIC = booleanPreferencesKey("act_music_enabled")
+        val ACT_MESSAGES = booleanPreferencesKey("act_messages_enabled")
+        val ACT_DOWNLOADS = booleanPreferencesKey("act_downloads_enabled")
+        val ACT_DELIVERY = booleanPreferencesKey("act_delivery_enabled")
+        val ACT_RIDE = booleanPreferencesKey("act_ride_enabled")
+        val ACT_SPORTS = booleanPreferencesKey("act_sports_enabled")
+        val APP_FILTER_MODE = stringPreferencesKey("app_filter_mode")
+        val SELECTED_PACKAGES = stringSetPreferencesKey("selected_packages")
+        val BLOCKED_PACKAGES = stringSetPreferencesKey("blocked_packages")
     }
 
     val settingsFlow: Flow<IslandSettings> = context.islandDataStore.data.map { prefs ->
         val presetName = prefs[Keys.PRESET] ?: AnimationPreset.FLUID.name
         val preset = runCatching { AnimationPreset.valueOf(presetName) }.getOrDefault(AnimationPreset.FLUID)
+
+        val filterName = prefs[Keys.APP_FILTER_MODE] ?: AppFilterMode.ALL_EXCEPT_BLOCKED.name
+        val filterMode = runCatching { AppFilterMode.valueOf(filterName) }.getOrDefault(AppFilterMode.ALL_EXCEPT_BLOCKED)
 
         IslandSettings(
             enabled = prefs[Keys.ENABLED] ?: true,
@@ -55,7 +72,18 @@ class SettingsRepository(private val context: Context) {
             autoHideLandscape = prefs[Keys.AUTO_HIDE_LANDSCAPE] ?: false,
             showIdlePill = prefs[Keys.SHOW_IDLE_PILL] ?: true,
             highRefreshRate = prefs[Keys.HIGH_REFRESH_RATE] ?: true,
-            privacyDotEnabled = prefs[Keys.PRIVACY_DOT] ?: true
+            privacyDotEnabled = prefs[Keys.PRIVACY_DOT] ?: true,
+            activityToggles = ActivityToggles(
+                musicEnabled = prefs[Keys.ACT_MUSIC] ?: true,
+                messagesEnabled = prefs[Keys.ACT_MESSAGES] ?: true,
+                downloadsEnabled = prefs[Keys.ACT_DOWNLOADS] ?: true,
+                deliveryEnabled = prefs[Keys.ACT_DELIVERY] ?: true,
+                rideEnabled = prefs[Keys.ACT_RIDE] ?: true,
+                sportsEnabled = prefs[Keys.ACT_SPORTS] ?: true
+            ),
+            appFilterMode = filterMode,
+            selectedPackages = prefs[Keys.SELECTED_PACKAGES] ?: emptySet(),
+            blockedPackages = prefs[Keys.BLOCKED_PACKAGES] ?: emptySet()
         )
     }
 
@@ -109,5 +137,29 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun updateHighRefreshRate(enabled: Boolean) {
         context.islandDataStore.edit { it[Keys.HIGH_REFRESH_RATE] = enabled }
+    }
+
+    suspend fun updateActivityToggles(toggles: ActivityToggles) {
+        context.islandDataStore.edit {
+            it[Keys.ACT_MUSIC] = toggles.musicEnabled
+            it[Keys.ACT_MESSAGES] = toggles.messagesEnabled
+            it[Keys.ACT_DOWNLOADS] = toggles.downloadsEnabled
+            it[Keys.ACT_DELIVERY] = toggles.deliveryEnabled
+            it[Keys.ACT_RIDE] = toggles.rideEnabled
+            it[Keys.ACT_SPORTS] = toggles.sportsEnabled
+        }
+    }
+
+    suspend fun updateAppFilterMode(mode: AppFilterMode) {
+        context.islandDataStore.edit { it[Keys.APP_FILTER_MODE] = mode.name }
+    }
+
+    suspend fun togglePackageInFilter(pkg: String, mode: AppFilterMode) {
+        context.islandDataStore.edit { prefs ->
+            val key = if (mode == AppFilterMode.ONLY_SELECTED) Keys.SELECTED_PACKAGES else Keys.BLOCKED_PACKAGES
+            val current = prefs[key]?.toMutableSet() ?: mutableSetOf()
+            if (!current.add(pkg)) current.remove(pkg)
+            prefs[key] = current
+        }
     }
 }

@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import com.nile.dynamicisland.service.IslandAccessibilityService
+import com.nile.dynamicisland.service.IslandNotificationListenerService
 
 object PermissionHelper {
 
@@ -25,13 +26,23 @@ object PermissionHelper {
             }
         ) return true
 
-        // Fallback string check
         val setting = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
         return setting.contains(expected.flattenToString(), ignoreCase = true) ||
             setting.contains("${context.packageName}/${IslandAccessibilityService::class.java.name}", ignoreCase = true)
+    }
+
+    fun isNotificationListenerEnabled(context: Context): Boolean {
+        if (IslandNotificationListenerService.isConnected) return true
+        val expected = ComponentName(context, IslandNotificationListenerService::class.java)
+        val flat = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        return flat.contains(expected.flattenToString(), ignoreCase = true) ||
+            flat.contains("${context.packageName}/${IslandNotificationListenerService::class.java.name}", ignoreCase = true)
     }
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
@@ -54,6 +65,13 @@ object PermissionHelper {
         runCatching { context.startActivity(intent) }
     }
 
+    fun openNotificationListenerSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     @SuppressLint("BatteryLife")
     fun requestIgnoreBatteryOptimizations(context: Context) {
         val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
@@ -68,9 +86,6 @@ object PermissionHelper {
         runCatching { context.startActivity(listIntent) }
     }
 
-    /**
-     * Tries known Transsion/Infinix XOS autostart/Phone Master screens with safe fallbacks.
-     */
     fun openXosAutostartSettings(context: Context): Boolean {
         val candidates = listOf(
             Intent().setComponent(

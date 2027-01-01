@@ -25,13 +25,16 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nile.dynamicisland.DynamicIslandApp
 import com.nile.dynamicisland.core.cutout.CutoutDetector
+import com.nile.dynamicisland.core.media.MediaControllerBridge
 import com.nile.dynamicisland.core.model.CutoutInfo
 import com.nile.dynamicisland.core.model.IslandActivity
 import com.nile.dynamicisland.core.model.IslandMode
 import com.nile.dynamicisland.core.model.IslandSettings
+import com.nile.dynamicisland.core.notifications.NotificationActionRegistry
 import com.nile.dynamicisland.core.state.IslandLayoutCalculator
 import com.nile.dynamicisland.core.state.IslandStateHolder
 import com.nile.dynamicisland.overlay.ui.DynamicIslandOverlayContent
+import com.nile.dynamicisland.ui.quickreply.QuickReplyActivity
 import com.nile.dynamicisland.ui.theme.DynamicIslandTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -220,9 +223,34 @@ class IslandAccessibilityService : AccessibilityService(),
                         },
                         onTogglePlayPause = { id ->
                             app.haptics.tap()
-                            IslandStateHolder.togglePlayPause(id)
+                            if (id == MediaControllerBridge.LIVE_MUSIC_ID) {
+                                if (!MediaControllerBridge.togglePlayPause()) {
+                                    IslandStateHolder.togglePlayPause(id)
+                                }
+                            } else {
+                                IslandStateHolder.togglePlayPause(id)
+                            }
+                        },
+                        onSkipPrev = { act ->
+                            app.haptics.tap()
+                            if (act.id == MediaControllerBridge.LIVE_MUSIC_ID) {
+                                MediaControllerBridge.skipPrevious()
+                            } else {
+                                IslandStateHolder.seekTo(act.id, ((act.progress ?: 0f) - 0.1f).coerceAtLeast(0f))
+                            }
+                        },
+                        onSkipNext = { act ->
+                            app.haptics.tap()
+                            if (act.id == MediaControllerBridge.LIVE_MUSIC_ID) {
+                                MediaControllerBridge.skipNext()
+                            } else {
+                                IslandStateHolder.seekTo(act.id, ((act.progress ?: 0f) + 0.1f).coerceAtMost(1f))
+                            }
                         },
                         onSeek = { id, frac ->
+                            if (id == MediaControllerBridge.LIVE_MUSIC_ID) {
+                                MediaControllerBridge.seekToFraction(frac)
+                            }
                             IslandStateHolder.seekTo(id, frac)
                         },
                         onAcceptCall = { id ->
@@ -239,7 +267,28 @@ class IslandAccessibilityService : AccessibilityService(),
                         },
                         onQuickReply = { id, text ->
                             app.haptics.tap()
-                            IslandStateHolder.sendQuickReply(id, text)
+                            val isReal = uiState.activities.firstOrNull { it.id == id }?.isSimulated == false
+                            if (isReal) {
+                                val ok = NotificationActionRegistry.sendQuickReply(this@IslandAccessibilityService, id, text)
+                                if (ok) {
+                                    IslandStateHolder.sendQuickReply(id, text)
+                                } else {
+                                    IslandStateHolder.showFeedback("تعذّر إرسال الرد عبر التطبيق")
+                                }
+                            } else {
+                                IslandStateHolder.sendQuickReply(id, text)
+                            }
+                        },
+                        onOpenCustomReply = { act ->
+                            app.haptics.tap()
+                            val replyIntent = Intent(this@IslandAccessibilityService, QuickReplyActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                putExtra(QuickReplyActivity.EXTRA_ACTIVITY_ID, act.id)
+                                putExtra(QuickReplyActivity.EXTRA_SENDER, act.title)
+                                putExtra(QuickReplyActivity.EXTRA_SIMULATED, act.isSimulated)
+                            }
+                            IslandStateHolder.collapse()
+                            runCatching { startActivity(replyIntent) }
                         },
                         onDismissActivity = { id ->
                             app.haptics.collapse()
@@ -325,6 +374,14 @@ class IslandAccessibilityService : AccessibilityService(),
     }
 
     private fun openActivityApp(activity: IslandActivity) {
+        if (!activity.isSimulated) {
+            if (activity.id == MediaControllerBridge.LIVE_MUSIC_ID && MediaControllerBridge.openSessionApp()) {
+                return
+            }
+            if (NotificationActionRegistry.openContentIntent(activity.id)) {
+                return
+            }
+        }
         val pkg = activity.packageName
         if (!pkg.isNullOrBlank()) {
             val launch = packageManager.getLaunchIntentForPackage(pkg)?.apply {
@@ -336,7 +393,7 @@ class IslandAccessibilityService : AccessibilityService(),
                 return
             }
         }
-        // Fallback for Phase 1 simulated activities
+        // Fallback for simulated activities
         IslandStateHolder.showFeedback("محاكاة: فتح ${activity.title}")
     }
 

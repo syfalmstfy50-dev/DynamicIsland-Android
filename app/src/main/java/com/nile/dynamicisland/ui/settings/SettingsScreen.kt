@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -48,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nile.dynamicisland.BuildConfig
 import com.nile.dynamicisland.DynamicIslandApp
+import com.nile.dynamicisland.core.model.ActivityToggles
 import com.nile.dynamicisland.core.model.AnimationPreset
+import com.nile.dynamicisland.core.model.AppFilterMode
 import com.nile.dynamicisland.core.model.CalibrationConfig
 import com.nile.dynamicisland.core.model.CutoutInfo
 import com.nile.dynamicisland.core.model.IslandMode
@@ -67,6 +70,7 @@ fun SettingsScreen(
     uiState: IslandUiState,
     cutoutInfo: CutoutInfo,
     accessibilityEnabled: Boolean,
+    notificationAccessEnabled: Boolean,
     batteryIgnored: Boolean,
     innerPadding: PaddingValues
 ) {
@@ -74,6 +78,18 @@ fun SettingsScreen(
     val app = context.applicationContext as DynamicIslandApp
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showAppPicker by remember { mutableStateOf(false) }
+
+    if (showAppPicker) {
+        AppPickerDialog(
+            filterMode = settings.appFilterMode,
+            activeSet = if (settings.appFilterMode == AppFilterMode.ONLY_SELECTED) settings.selectedPackages else settings.blockedPackages,
+            onTogglePackage = { pkg ->
+                scope.launch { app.settingsRepository.togglePackageInFilter(pkg, settings.appFilterMode) }
+            },
+            onDismiss = { showAppPicker = false }
+        )
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
@@ -104,7 +120,7 @@ fun SettingsScreen(
                             )
                         )
                         Text(
-                            text = "المرحلة 1 • إصدار ${BuildConfig.VERSION_NAME}",
+                            text = "المرحلة 2 • إصدار ${BuildConfig.VERSION_NAME}",
                             style = TextStyle(
                                 fontFamily = InterFontFamily,
                                 fontSize = 12.sp,
@@ -114,9 +130,9 @@ fun SettingsScreen(
                     }
 
                     StatusBadge(
-                        active = accessibilityEnabled,
-                        activeText = "شغّالة ✓",
-                        inactiveText = "غير مفعّلة"
+                        active = accessibilityEnabled && notificationAccessEnabled,
+                        activeText = "جاهزة ✓",
+                        inactiveText = if (accessibilityEnabled) "ناقص الإشعارات" else "غير مفعّلة"
                     )
                 }
 
@@ -132,7 +148,7 @@ fun SettingsScreen(
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf("الصلاحيات", "المعايرة", "التجربة").forEachIndexed { idx, label ->
+                    listOf("الصلاحيات", "الأنشطة", "المعايرة", "التجربة").forEachIndexed { idx, label ->
                         val active = selectedTab == idx
                         Box(
                             modifier = Modifier
@@ -151,7 +167,7 @@ fun SettingsScreen(
                                 style = TextStyle(
                                     fontFamily = InterFontFamily,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     color = if (active) Color.Black else IslandColors.TextSecondary
                                 )
                             )
@@ -193,9 +209,11 @@ fun SettingsScreen(
                         PermissionsAndGeneralTab(
                             settings = settings,
                             accessibilityEnabled = accessibilityEnabled,
+                            notificationAccessEnabled = notificationAccessEnabled,
                             batteryIgnored = batteryIgnored,
                             onOpenAppInfo = { PermissionHelper.openAppInfoForRestrictedSettings(context) },
                             onOpenAccessibility = { PermissionHelper.openAccessibilitySettings(context) },
+                            onOpenNotifications = { PermissionHelper.openNotificationListenerSettings(context) },
                             onRequestBattery = { PermissionHelper.requestIgnoreBatteryOptimizations(context) },
                             onOpenXosAutostart = { PermissionHelper.openXosAutostartSettings(context) },
                             onToggleEnabled = { scope.launch { app.settingsRepository.updateEnabled(it) } },
@@ -208,6 +226,23 @@ fun SettingsScreen(
                     }
 
                     1 -> item {
+                        ActivitiesAndAppsTab(
+                            settings = settings,
+                            notificationAccessEnabled = notificationAccessEnabled,
+                            onOpenNotifications = { PermissionHelper.openNotificationListenerSettings(context) },
+                            onUpdateToggles = { toggles -> scope.launch { app.settingsRepository.updateActivityToggles(toggles) } },
+                            onChangeFilterMode = { mode ->
+                                app.haptics.tap()
+                                scope.launch { app.settingsRepository.updateAppFilterMode(mode) }
+                            },
+                            onOpenAppPicker = {
+                                app.haptics.tap()
+                                showAppPicker = true
+                            }
+                        )
+                    }
+
+                    2 -> item {
                         CalibrationTab(
                             settings = settings,
                             cutoutInfo = cutoutInfo,
@@ -220,7 +255,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    2 -> item {
+                    3 -> item {
                         SimulatorTab(
                             uiState = uiState,
                             accessibilityEnabled = accessibilityEnabled,
@@ -239,9 +274,11 @@ fun SettingsScreen(
 private fun PermissionsAndGeneralTab(
     settings: IslandSettings,
     accessibilityEnabled: Boolean,
+    notificationAccessEnabled: Boolean,
     batteryIgnored: Boolean,
     onOpenAppInfo: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onRequestBattery: () -> Unit,
     onOpenXosAutostart: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
@@ -252,13 +289,13 @@ private fun PermissionsAndGeneralTab(
     onToggleHideLandscape: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard(title = "خطوات التشغيل لأول مرة (Infinix Hot 50i / XOS)") {
+        SectionCard(title = "خطوات التشغيل (Infinix Hot 50i / XOS)") {
             PermissionStepCard(
                 stepNumber = "1",
                 title = "السماح بالإعدادات المقيدة (Allow restricted settings)",
                 description = "لأن التطبيق متثبّت بملف APK خارج المتجر: افتح معلومات التطبيق ← اضغط التلات نقط فوق (⋮) ← اختار Allow restricted settings.",
                 statusText = null,
-                isDone = accessibilityEnabled,
+                isDone = accessibilityEnabled && notificationAccessEnabled,
                 buttonText = "افتح معلومات التطبيق",
                 onClick = onOpenAppInfo
             )
@@ -279,8 +316,20 @@ private fun PermissionsAndGeneralTab(
 
             PermissionStepCard(
                 stepNumber = "3",
+                title = "الوصول للإشعارات (NotificationListener) — جديد!",
+                description = "مطلوبة لقراءة الموسيقى الحقيقية، الرسائل مع الرد السريع، التحميلات، الدليفري، المشاوير، والمباريات.",
+                statusText = if (notificationAccessEnabled) "مفعّلة ✓" else "مطلوبة",
+                isDone = notificationAccessEnabled,
+                buttonText = if (notificationAccessEnabled) "فتح الإعدادات" else "تفعيل الإشعارات",
+                onClick = onOpenNotifications
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            PermissionStepCard(
+                stepNumber = "4",
                 title = "إيقاف قيود البطارية (XOS)",
-                description = "عشان نظام XOS ما يقفلش الجزيرة في الخلفية.",
+                description = "عشان نظام XOS ما يقفلش الجزيرة أو خدمة الإشعارات في الخلفية.",
                 statusText = if (batteryIgnored) "مظبوط ✓" else "موصى به",
                 isDone = batteryIgnored,
                 buttonText = "استثناء من البطارية",
@@ -299,21 +348,6 @@ private fun PermissionsAndGeneralTab(
                     style = TextStyle(fontFamily = InterFontFamily, fontSize = 12.sp, color = IslandColors.TextPrimary)
                 )
             }
-
-            Spacer(Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = "4. صلاحية الإشعارات (NotificationListener): هتتفعّل في المرحلة 2 مع الموسيقى والرسائل الحقيقية.",
-                    style = TextStyle(fontFamily = InterFontFamily, fontSize = 11.sp, color = IslandColors.TextSecondary)
-                )
-            }
         }
 
         SectionCard(title = "الإعدادات الأساسية") {
@@ -323,6 +357,121 @@ private fun PermissionsAndGeneralTab(
             SettingToggleRow("الاهتزازات (Haptics)", "اهتزاز خفيف مع كل ضغطة أو سحبة", settings.hapticsEnabled, onToggleHaptics)
             SettingToggleRow("أعلى معدل تحديث (120Hz)", "طلب أعلى تردد للشاشة أثناء حركة الجزيرة", settings.highRefreshRate, onToggleHighHz)
             SettingToggleRow("إخفاء تلقائي في الوضع الأفقي", "مفيد في الألعاب والفيديو بالعرض", settings.autoHideLandscape, onToggleHideLandscape)
+        }
+    }
+}
+
+@Composable
+private fun ActivitiesAndAppsTab(
+    settings: IslandSettings,
+    notificationAccessEnabled: Boolean,
+    onOpenNotifications: () -> Unit,
+    onUpdateToggles: (ActivityToggles) -> Unit,
+    onChangeFilterMode: (AppFilterMode) -> Unit,
+    onOpenAppPicker: () -> Unit
+) {
+    val t = settings.activityToggles
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!notificationAccessEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(IslandColors.AccentOrange.copy(alpha = 0.14f))
+                    .border(1.dp, IslandColors.AccentOrange.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                    .clickable { onOpenNotifications() }
+                    .padding(12.dp)
+            ) {
+                Text(
+                    "اضغط هنا لتفعيل صلاحية الإشعارات عشان الموسيقى والرسائل الحقيقية يظهروا في الجزيرة.",
+                    style = TextStyle(fontFamily = InterFontFamily, fontSize = 12.sp, color = IslandColors.AccentOrange)
+                )
+            }
+        }
+
+        SectionCard(title = "الأنشطة الحقيقية (المرحلة 2)") {
+            SettingToggleRow("الموسيقى والميديا (MediaSession)", "غلاف الألبوم، موجة صوتية ملونة، تحكم وتقديم", t.musicEnabled) {
+                onUpdateToggles(t.copy(musicEnabled = it))
+            }
+            SettingToggleRow("الرسائل والرد السريع", "واتساب، تيليجرام، ماسنجر + رد فوري أو بالكتابة", t.messagesEnabled) {
+                onUpdateToggles(t.copy(messagesEnabled = it))
+            }
+            SettingToggleRow("التحميلات (Downloads)", "شريط تقدم حي من المتصفح ومتجر Play", t.downloadsEnabled) {
+                onUpdateToggles(t.copy(downloadsEnabled = it))
+            }
+            SettingToggleRow("طلبات الدليفري", "طلبات، المنيوز، مرسول، وغيرها", t.deliveryEnabled) {
+                onUpdateToggles(t.copy(deliveryEnabled = it))
+            }
+            SettingToggleRow("المشاوير (Rides)", "أوبر، كريم، إندرايف، ديدي", t.rideEnabled) {
+                onUpdateToggles(t.copy(rideEnabled = it))
+            }
+            SettingToggleRow("نتائج المباريات الحية", "Sofascore، FotMob، 365Scores، FilGoal", t.sportsEnabled) {
+                onUpdateToggles(t.copy(sportsEnabled = it))
+            }
+        }
+
+        SectionCard(title = "فلتر التطبيقات المسموح لها") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppFilterMode.entries.forEach { mode ->
+                    val selected = settings.appFilterMode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) IslandColors.AccentCyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
+                            .border(
+                                1.dp,
+                                if (selected) IslandColors.AccentCyan else IslandColors.BorderSubtle,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onChangeFilterMode(mode) }
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            mode.labelAr,
+                            style = TextStyle(
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) IslandColors.AccentCyan else IslandColors.TextSecondary
+                            )
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            val count = if (settings.appFilterMode == AppFilterMode.ONLY_SELECTED) {
+                settings.selectedPackages.size
+            } else {
+                settings.blockedPackages.size
+            }
+
+            Button(
+                onClick = onOpenAppPicker,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White.copy(alpha = 0.12f),
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = if (settings.appFilterMode == AppFilterMode.ONLY_SELECTED) {
+                        "اختيار التطبيقات المسموح لها ($count)"
+                    } else {
+                        "اختيار التطبيقات المقفولة ($count)"
+                    },
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }

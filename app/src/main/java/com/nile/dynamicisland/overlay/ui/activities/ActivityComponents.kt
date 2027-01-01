@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,6 +28,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,13 +38,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nile.dynamicisland.core.media.IslandArtworkCache
 import com.nile.dynamicisland.core.model.ActivityKind
 import com.nile.dynamicisland.core.model.IslandActivity
 import com.nile.dynamicisland.core.state.IslandLayoutCalculator
@@ -75,8 +81,30 @@ fun ActivityGlyph(
     size: Dp = 18.dp
 ) {
     val primary = Color(activity.accentHex)
+    val cachedBitmap = remember(activity.id, activity.artworkVersion) {
+        IslandArtworkCache.get(activity.id)?.asImageBitmap()
+    }
+
+    if (cachedBitmap != null && activity.kind in setOf(
+            ActivityKind.MUSIC, ActivityKind.MESSAGE, ActivityKind.DOWNLOAD,
+            ActivityKind.DELIVERY, ActivityKind.RIDE, ActivityKind.SPORTS
+        )
+    ) {
+        Image(
+            bitmap = cachedBitmap,
+            contentDescription = activity.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(if (activity.kind == ActivityKind.MESSAGE) CircleShape else RoundedCornerShape(size * 0.28f))
+        )
+        return
+    }
+
     when (activity.kind) {
         ActivityKind.MUSIC -> AlbumArtThumb(
+            activityId = activity.id,
+            artworkVersion = activity.artworkVersion,
             accent = primary,
             secondary = Color(activity.secondaryAccentHex),
             size = size
@@ -108,10 +136,15 @@ fun ActivityGlyph(
 
 @Composable
 fun AlbumArtThumb(
+    activityId: String? = null,
+    artworkVersion: Int = 0,
     accent: Color,
     secondary: Color,
     size: Dp = 20.dp
 ) {
+    val bmp = remember(activityId, artworkVersion) {
+        activityId?.let { IslandArtworkCache.get(it)?.asImageBitmap() }
+    }
     Box(
         modifier = Modifier
             .size(size)
@@ -121,12 +154,21 @@ fun AlbumArtThumb(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(size * 0.34f)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.55f))
-        )
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(size * 0.34f)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            )
+        }
     }
 }
 
@@ -308,11 +350,14 @@ fun ExpandedActivityCard(
     activitiesCount: Int,
     activeIndex: Int,
     onTogglePlayPause: (String) -> Unit,
+    onSkipPrev: (IslandActivity) -> Unit,
+    onSkipNext: (IslandActivity) -> Unit,
     onSeek: (String, Float) -> Unit,
     onAcceptCall: (String) -> Unit,
     onEndCall: (String) -> Unit,
     onSnoozeAlarm: (String) -> Unit,
     onQuickReply: (String, String) -> Unit,
+    onOpenCustomReply: (IslandActivity) -> Unit,
     onDismiss: (String) -> Unit,
     onOpenApp: (IslandActivity) -> Unit
 ) {
@@ -328,10 +373,18 @@ fun ExpandedActivityCard(
         when (activity.kind) {
             ActivityKind.MUSIC -> {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenApp(activity) },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AlbumArtThumb(accent = accent, secondary = secondary, size = 48.dp)
+                    AlbumArtThumb(
+                        activityId = activity.id,
+                        artworkVersion = activity.artworkVersion,
+                        accent = accent,
+                        secondary = secondary,
+                        size = 48.dp
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -402,7 +455,7 @@ fun ExpandedActivityCard(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircleControlButton(onClick = { onSeek(activity.id, ((activity.progress ?: 0f) - 0.1f).coerceAtLeast(0f)) }) {
+                    CircleControlButton(onClick = { onSkipPrev(activity) }) {
                         SkipPrevIcon(Color.White, 18.dp)
                     }
                     CircleControlButton(
@@ -412,7 +465,7 @@ fun ExpandedActivityCard(
                     ) {
                         if (activity.isPlaying) PauseIcon(Color.White, 22.dp) else PlayIcon(Color.White, 22.dp)
                     }
-                    CircleControlButton(onClick = { onSeek(activity.id, ((activity.progress ?: 0f) + 0.1f).coerceAtMost(1f)) }) {
+                    CircleControlButton(onClick = { onSkipNext(activity) }) {
                         SkipNextIcon(Color.White, 18.dp)
                     }
                 }
@@ -564,7 +617,15 @@ fun ExpandedActivityCard(
             }
 
             ActivityKind.MESSAGE -> {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenApp(activity) }
+                ) {
+                    val avatarBmp = remember(activity.id, activity.artworkVersion) {
+                        IslandArtworkCache.get(activity.id)?.asImageBitmap()
+                    }
                     Box(
                         modifier = Modifier
                             .size(40.dp)
@@ -572,12 +633,21 @@ fun ExpandedActivityCard(
                             .background(accent.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        MessageIcon(accent, 20.dp)
+                        if (avatarBmp != null) {
+                            Image(
+                                bitmap = avatarBmp,
+                                contentDescription = activity.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            MessageIcon(accent, 20.dp)
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(activity.badgeText ?: "Message", style = TextStyle(fontFamily = InterFontFamily, fontSize = 10.sp, color = accent, fontWeight = FontWeight.SemiBold))
-                        Text(activity.title, style = TextStyle(fontFamily = InterFontFamily, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold))
+                        Text(activity.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = InterFontFamily, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold))
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -589,17 +659,34 @@ fun ExpandedActivityCard(
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("تمام 👍", "في الطريق", "هكلمك").forEach { reply ->
+                    if (activity.isSimulated || activity.canReply) {
+                        listOf("تمام 👍", "في الطريق").forEach { reply ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color.White.copy(alpha = 0.11f))
+                                    .clickable { onQuickReply(activity.id, reply) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(reply, maxLines = 1, style = TextStyle(fontFamily = InterFontFamily, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Medium))
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.11f))
-                                .clickable { onQuickReply(activity.id, reply) }
+                                .background(accent.copy(alpha = 0.22f))
+                                .clickable { onOpenCustomReply(activity) }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(reply, maxLines = 1, style = TextStyle(fontFamily = InterFontFamily, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Medium))
+                            Text("اكتب رد…", maxLines = 1, style = TextStyle(fontFamily = InterFontFamily, fontSize = 11.sp, color = accent, fontWeight = FontWeight.SemiBold))
+                        }
+                    } else {
+                        PillActionButton("فتح الرسالة", accent, Color.Black, Modifier.weight(1f)) {
+                            onOpenApp(activity)
                         }
                     }
                 }

@@ -11,9 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nile.dynamicisland.core.cutout.CutoutDetector
 import com.nile.dynamicisland.core.model.IslandSettings
 import com.nile.dynamicisland.core.state.IslandStateHolder
@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
             val lifecycleOwner = LocalLifecycleOwner.current
 
             var accessibilityEnabled by remember { mutableStateOf(PermissionHelper.isAccessibilityServiceEnabled(this)) }
+            var notificationAccessEnabled by remember { mutableStateOf(PermissionHelper.isNotificationListenerEnabled(this)) }
             var batteryIgnored by remember { mutableStateOf(PermissionHelper.isIgnoringBatteryOptimizations(this)) }
             var cutoutInfo by remember { mutableStateOf(CutoutDetector.detect(this)) }
 
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         accessibilityEnabled = PermissionHelper.isAccessibilityServiceEnabled(this@MainActivity)
+                        notificationAccessEnabled = PermissionHelper.isNotificationListenerEnabled(this@MainActivity)
                         batteryIgnored = PermissionHelper.isIgnoringBatteryOptimizations(this@MainActivity)
                         cutoutInfo = CutoutDetector.detect(this@MainActivity)
                     }
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
                         uiState = uiState,
                         cutoutInfo = cutoutInfo,
                         accessibilityEnabled = accessibilityEnabled,
+                        notificationAccessEnabled = notificationAccessEnabled,
                         batteryIgnored = batteryIgnored,
                         innerPadding = innerPadding
                     )
