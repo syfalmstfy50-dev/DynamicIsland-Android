@@ -26,6 +26,17 @@ data class WindowRectPx(
     val height: Int
 )
 
+/**
+ * Window layout anchored with Gravity.TOP or Gravity.CENTER_HORIZONTAL so resizing
+ * width never causes sideways frame lag between WindowManager and Compose.
+ */
+data class CenteredWindowSpec(
+    val xOffsetFromCenterPx: Int,
+    val yPx: Int,
+    val widthPx: Int,
+    val heightPx: Int
+)
+
 object IslandLayoutCalculator {
     const val MAX_SYSTEM_ACTIVITIES = 1
     const val MAX_APP_ACTIVITIES = 2
@@ -35,7 +46,7 @@ object IslandLayoutCalculator {
     private const val BUBBLE_SIZE_DP = 34f
     private const val EXPANDED_MAX_WIDTH_DP = 356f
     private const val SCREEN_HORIZONTAL_MARGIN_DP = 12f
-    private const val SAFE_ANIMATION_BLEED_DP = 18f
+    private const val SPRING_OVERSHOOT_CUSHION_DP = 10f
 
     fun enforceActivityLimit(
         current: List<IslandActivity>,
@@ -62,7 +73,6 @@ object IslandLayoutCalculator {
             appItems.add(incoming)
         }
 
-        // Put newest/system first so main pill prioritizes active system activities
         return (systemItems + appItems).take(MAX_TOTAL_ACTIVITIES)
     }
 
@@ -154,23 +164,23 @@ object IslandLayoutCalculator {
     }
 
     /**
-     * Computes overlay window pixel rect aligned around the camera cutout + user calibration offsets.
-     * Adds optional animation bleed only during morph transitions; shrinks to tight bounds afterward.
+     * Computes a stable centered window layout. No post-settle width ping-pong:
+     * a small fixed symmetric cushion handles spring overshoot without ever shifting X.
      */
-    fun computeWindowRectPx(
+    fun computeCenteredWindowSpec(
+        mode: IslandMode,
         geometry: IslandGeometry,
         calibration: CalibrationConfig,
-        cutout: CutoutInfo,
-        includeAnimationBleed: Boolean
-    ): WindowRectPx {
+        cutout: CutoutInfo
+    ): CenteredWindowSpec {
         val density = cutout.density.coerceAtLeast(1f)
-        val bleedPx = if (includeAnimationBleed) (SAFE_ANIMATION_BLEED_DP * density).roundToInt() else 0
+        val extraWdp = if (mode == IslandMode.IDLE) 0f else SPRING_OVERSHOOT_CUSHION_DP * 2f
+        val extraHdp = if (mode == IslandMode.IDLE) 0f else 8f
 
-        val contentW = (geometry.totalWidthDp * density).roundToInt()
-        val contentH = (geometry.totalHeightDp * density).roundToInt()
-
-        val windowW = (contentW + bleedPx * 2).coerceAtMost(cutout.screenWidthPx)
-        val windowH = (contentH + bleedPx * 2).coerceAtMost(cutout.screenHeightPx)
+        val windowW = ((geometry.totalWidthDp + extraWdp) * density).roundToInt()
+            .coerceAtMost(cutout.screenWidthPx)
+        val windowH = ((geometry.totalHeightDp + extraHdp) * density).roundToInt()
+            .coerceAtMost(cutout.screenHeightPx)
 
         val anchorCenterX = if (calibration.autoDetectCutout && cutout.detected) {
             cutout.centerXpx
@@ -178,8 +188,11 @@ object IslandLayoutCalculator {
             cutout.screenWidthPx / 2
         } + (calibration.offsetXdp * density).roundToInt()
 
+        val maxOffset = ((cutout.screenWidthPx - windowW) / 2).coerceAtLeast(0)
+        val xOffsetFromCenter = (anchorCenterX - cutout.screenWidthPx / 2)
+            .coerceIn(-maxOffset, maxOffset)
+
         val baseTopY = if (calibration.autoDetectCutout && cutout.detected) {
-            // Center the idle pill vertically around the punch-hole center
             val cutoutCenterY = cutout.topYpx + cutout.heightPx / 2
             val pillHeightPx = (geometry.pillHeightDp * density).roundToInt()
             if (geometry.pillHeightDp > 60f) {
@@ -191,21 +204,35 @@ object IslandLayoutCalculator {
             (8f * density).roundToInt()
         }
 
-        val anchorTopY = (baseTopY + (calibration.offsetYdp * density).roundToInt())
-            .coerceAtLeast(0)
+        val yPx = (baseTopY + (calibration.offsetYdp * density).roundToInt())
+            .coerceIn(0, (cutout.screenHeightPx - windowH).coerceAtLeast(0))
 
-        val rawX = anchorCenterX - windowW / 2
-        val rawY = anchorTopY - (if (geometry.pillHeightDp > 60f) 0 else bleedPx)
-
-        val clampedX = rawX.coerceIn(0, (cutout.screenWidthPx - windowW).coerceAtLeast(0))
-        val clampedY = rawY.coerceIn(0, (cutout.screenHeightPx - windowH).coerceAtLeast(0))
-
-        return WindowRectPx(
-            x = clampedX,
-            y = clampedY,
-            width = windowW,
-            height = windowH
+        return CenteredWindowSpec(
+            xOffsetFromCenterPx = xOffsetFromCenter,
+            yPx = yPx,
+            widthPx = windowW,
+            heightPx = windowH
         )
+    }
+
+    /**
+     * Legacy absolute rect helper kept for backwards-compatible tests/calculations.
+     */
+    fun computeWindowRectPx(
+        geometry: IslandGeometry,
+        calibration: CalibrationConfig,
+        cutout: CutoutInfo,
+        includeAnimationBleed: Boolean
+    ): WindowRectPx {
+        val spec = computeCenteredWindowSpec(
+            mode = if (includeAnimationBleed) IslandMode.COMPACT else IslandMode.IDLE,
+            geometry = geometry,
+            calibration = calibration,
+            cutout = cutout
+        )
+        val leftX = ((cutout.screenWidthPx - spec.widthPx) / 2 + spec.xOffsetFromCenterPx)
+            .coerceIn(0, (cutout.screenWidthPx - spec.widthPx).coerceAtLeast(0))
+        return WindowRectPx(x = leftX, y = spec.yPx, width = spec.widthPx, height = spec.heightPx)
     }
 
     fun formatDuration(totalSeconds: Long): String {

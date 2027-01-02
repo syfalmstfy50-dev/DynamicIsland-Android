@@ -92,4 +92,43 @@ class IslandLayoutCalculatorTest {
         assertEquals("02:45", IslandLayoutCalculator.formatDuration(165))
         assertEquals("1:01:05", IslandLayoutCalculator.formatDuration(3665))
     }
+
+    @Test
+    fun centeredSpecStaysLockedAcrossAllModes() {
+        val cfg = CalibrationConfig(offsetXdp = 0f, offsetYdp = 0f, widthDp = 104f, heightDp = 32f)
+        val act = IslandActivity("m1", ActivityKind.MUSIC, ActivitySource.SYSTEM, "Song")
+
+        val idle = IslandLayoutCalculator.computeCenteredWindowSpec(
+            IslandMode.IDLE,
+            IslandLayoutCalculator.computeGeometry(IslandMode.IDLE, cfg, null, hot50iCutout, false),
+            cfg,
+            hot50iCutout
+        )
+        val compact = IslandLayoutCalculator.computeCenteredWindowSpec(
+            IslandMode.COMPACT,
+            IslandLayoutCalculator.computeGeometry(IslandMode.COMPACT, cfg, act, hot50iCutout, false),
+            cfg,
+            hot50iCutout
+        )
+        val split = IslandLayoutCalculator.computeCenteredWindowSpec(
+            IslandMode.SPLIT,
+            IslandLayoutCalculator.computeGeometry(IslandMode.SPLIT, cfg, act, hot50iCutout, true),
+            cfg,
+            hot50iCutout
+        )
+        val expanded = IslandLayoutCalculator.computeCenteredWindowSpec(
+            IslandMode.EXPANDED,
+            IslandLayoutCalculator.computeGeometry(IslandMode.EXPANDED, cfg, act, hot50iCutout, false),
+            cfg,
+            hot50iCutout
+        )
+
+        // All modes must stay symmetrically locked on screen center (offset 0)
+        assertEquals(0, idle.xOffsetFromCenterPx)
+        assertEquals(0, compact.xOffsetFromCenterPx)
+        assertEquals(0, split.xOffsetFromCenterPx)
+        assertEquals(0, expanded.xOffsetFromCenterPx)
+        assertTrue(expanded.widthPx >= split.widthPx)
+        assertTrue(compact.widthPx > idle.widthPx)
+    }
 }

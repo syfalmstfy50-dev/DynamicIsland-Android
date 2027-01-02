@@ -42,7 +42,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+
+private data class WindowLayoutKey(
+    val mode: IslandMode,
+    val expandedHeightDp: Float,
+    val hasSecondary: Boolean,
+    val calibration: com.nile.dynamicisland.core.model.CalibrationConfig,
+    val cutout: CutoutInfo,
+    val shouldShow: Boolean,
+    val highRefreshRate: Boolean
+)
 
 class IslandAccessibilityService : AccessibilityService(),
     LifecycleOwner,
@@ -74,7 +85,7 @@ class IslandAccessibilityService : AccessibilityService(),
 
     private val cutoutFlow = MutableStateFlow(CutoutInfo())
     private val latestSettings = MutableStateFlow(IslandSettings())
-    private var isWindowBleedActive = false
+    private var pendingShrink: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -93,27 +104,41 @@ class IslandAccessibilityService : AccessibilityService(),
             app.settingsRepository.settingsFlow.collect { settings ->
                 latestSettings.value = settings
                 app.haptics.enabled = settings.hapticsEnabled
-                applyWindowLayout(includeBleed = true)
             }
         }
 
+        // Only update WindowManager when layout-relevant properties actually change.
+        // NEVER trigger updateViewLayout() on 1-second music/timer/download ticks!
         serviceScope.launch {
             combine(
                 IslandStateHolder.state,
                 latestSettings,
                 cutoutFlow
             ) { ui, settings, cutout ->
-                Triple(ui, settings, cutout)
-            }.collect { (ui, settings, cutout) ->
                 val hideForLandscape = settings.autoHideLandscape && cutout.isLandscape
                 if (hideForLandscape && !ui.isHiddenByFullscreen) {
                     IslandStateHolder.setHiddenByFullscreen(true)
                 } else if (!hideForLandscape && ui.isHiddenByFullscreen && !settings.autoHideFullscreen) {
                     IslandStateHolder.setHiddenByFullscreen(false)
                 }
-                // Resize window ONCE to the target bounds before animation runs — never every frame!
-                applyWindowLayout(includeBleed = true)
+                val shouldShow = settings.enabled && !ui.isHiddenByFullscreen &&
+                    !(ui.mode == IslandMode.IDLE && !settings.showIdlePill)
+                WindowLayoutKey(
+                    mode = ui.mode,
+                    expandedHeightDp = if (ui.mode == IslandMode.EXPANDED) {
+                        IslandLayoutCalculator.expandedHeightFor(ui.primaryActivity?.kind)
+                    } else 0f,
+                    hasSecondary = ui.secondaryActivity != null,
+                    calibration = settings.calibration,
+                    cutout = cutout,
+                    shouldShow = shouldShow,
+                    highRefreshRate = settings.highRefreshRate
+                )
             }
+                .distinctUntilChanged()
+                .collect {
+                    applyWindowLayout(allowShrink = false)
+                }
         }
 
         attachOverlay()
@@ -133,27 +158,26 @@ class IslandAccessibilityService : AccessibilityService(),
             cutout = initialCutout,
             hasSecondary = IslandStateHolder.state.value.secondaryActivity != null
         )
-        val rect = IslandLayoutCalculator.computeWindowRectPx(
+        val spec = IslandLayoutCalculator.computeCenteredWindowSpec(
+            mode = IslandStateHolder.state.value.mode,
             geometry = initialGeom,
             calibration = latestSettings.value.calibration,
-            cutout = initialCutout,
-            includeAnimationBleed = false
+            cutout = initialCutout
         )
 
         val params = WindowManager.LayoutParams(
-            rect.width,
-            rect.height,
+            spec.widthPx,
+            spec.heightPx,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = rect.x
-            y = rect.y
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = spec.xOffsetFromCenterPx
+            y = spec.yPx
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -185,22 +209,25 @@ class IslandAccessibilityService : AccessibilityService(),
                         geometry = geom,
                         cutout = cutout,
                         onTap = {
-                            app.haptics.tap()
                             val primary = uiState.primaryActivity
                             if (primary == null) {
-                                IslandStateHolder.showFeedback("اضغط مطولاً أو شغّل نشاط تجريبي")
+                                app.haptics.tap()
+                                IslandStateHolder.showFeedback("شغّل نشاط تجريبي أو موسيقى الأول")
                             } else if (uiState.mode == IslandMode.EXPANDED) {
+                                app.haptics.tap()
                                 openActivityApp(primary)
                             } else {
-                                openActivityApp(primary)
+                                app.haptics.expand()
+                                IslandStateHolder.expand()
                             }
                         },
                         onLongPress = {
+                            val primary = uiState.primaryActivity
                             app.haptics.longPress()
                             if (uiState.mode == IslandMode.EXPANDED) {
                                 IslandStateHolder.collapse()
-                            } else {
-                                IslandStateHolder.expand()
+                            } else if (primary != null) {
+                                openActivityApp(primary)
                             }
                         },
                         onSwipeUp = {
@@ -299,8 +326,9 @@ class IslandAccessibilityService : AccessibilityService(),
                             openActivityApp(act)
                         },
                         onAnimationSettled = {
-                            if (isWindowBleedActive) {
-                                applyWindowLayout(includeBleed = false)
+                            if (pendingShrink) {
+                                pendingShrink = false
+                                applyWindowLayout(allowShrink = true)
                             }
                         }
                     )
@@ -313,7 +341,7 @@ class IslandAccessibilityService : AccessibilityService(),
         runCatching { windowManager?.addView(view, params) }
     }
 
-    private fun applyWindowLayout(includeBleed: Boolean) {
+    private fun applyWindowLayout(allowShrink: Boolean) {
         val view = overlayView ?: return
         val params = layoutParams ?: return
         val ui = IslandStateHolder.state.value
@@ -328,18 +356,28 @@ class IslandAccessibilityService : AccessibilityService(),
             hasSecondary = ui.secondaryActivity != null
         )
 
-        // When collapsing to IDLE/COMPACT, keep bleed briefly during morph; shrink right after settle.
-        val rect = IslandLayoutCalculator.computeWindowRectPx(
+        val spec = IslandLayoutCalculator.computeCenteredWindowSpec(
+            mode = ui.mode,
             geometry = geom,
             calibration = settings.calibration,
-            cutout = cutout,
-            includeAnimationBleed = includeBleed && ui.mode != IslandMode.IDLE
+            cutout = cutout
         )
 
-        val changed = params.x != rect.x ||
-            params.y != rect.y ||
-            params.width != rect.width ||
-            params.height != rect.height
+        val needsGrow = spec.widthPx > params.width || spec.heightPx > params.height
+        val needsShrink = spec.widthPx < params.width || spec.heightPx < params.height
+
+        val targetW: Int
+        val targetH: Int
+        if (needsGrow || allowShrink) {
+            targetW = spec.widthPx
+            targetH = spec.heightPx
+            pendingShrink = false
+        } else {
+            // Keep current larger window while Compose finishes collapsing so nothing clips or jumps!
+            targetW = params.width
+            targetH = params.height
+            if (needsShrink) pendingShrink = true
+        }
 
         val shouldShow = settings.enabled && !ui.isHiddenByFullscreen &&
             !(ui.mode == IslandMode.IDLE && !settings.showIdlePill)
@@ -348,21 +386,24 @@ class IslandAccessibilityService : AccessibilityService(),
         } else {
             params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
-        val flagsChanged = params.flags != newFlags
-
         val preferredMode = if (settings.highRefreshRate) {
             CutoutDetector.getPreferredHighRefreshModeId(this)
         } else 0
-        val modeChanged = params.preferredDisplayModeId != preferredMode
 
-        if (changed || modeChanged || flagsChanged) {
-            params.x = rect.x
-            params.y = rect.y
-            params.width = rect.width
-            params.height = rect.height
+        val changed = params.x != spec.xOffsetFromCenterPx ||
+            params.y != spec.yPx ||
+            params.width != targetW ||
+            params.height != targetH ||
+            params.flags != newFlags ||
+            params.preferredDisplayModeId != preferredMode
+
+        if (changed) {
+            params.x = spec.xOffsetFromCenterPx
+            params.y = spec.yPx
+            params.width = targetW
+            params.height = targetH
             params.flags = newFlags
             params.preferredDisplayModeId = preferredMode
-            isWindowBleedActive = includeBleed && ui.mode != IslandMode.IDLE
             runCatching { windowManager?.updateViewLayout(view, params) }
         }
     }
@@ -421,7 +462,7 @@ class IslandAccessibilityService : AccessibilityService(),
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateCutout()
-        applyWindowLayout(includeBleed = false)
+        applyWindowLayout(allowShrink = true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

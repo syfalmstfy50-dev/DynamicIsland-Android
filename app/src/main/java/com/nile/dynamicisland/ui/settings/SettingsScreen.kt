@@ -599,8 +599,8 @@ private fun CalibrationTab(
         }
 
         SectionCard(title = "دليل الإيماءات (مع Haptics)") {
-            GestureRow("ضغطة واحدة (Tap)", "فتح التطبيق")
-            GestureRow("ضغطة طويلة (Long Press)", "توسيع البطاقة والتحكم")
+            GestureRow("ضغطة واحدة (Tap)", "توسيع الجزيرة (أو فتح التطبيق لو موسّعة)")
+            GestureRow("ضغطة طويلة (Long Press)", "فتح التطبيق مباشرة (أو الطي)")
             GestureRow("سحب لفوق (Swipe Up)", "طي البطاقة")
             GestureRow("سحب لتحت (Swipe Down)", "فتح البحث / Gemini")
             GestureRow("سحب بالعرض (Swipe Across)", "التنقل بين الأنشطة")
