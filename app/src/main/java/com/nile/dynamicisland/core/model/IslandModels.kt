@@ -39,6 +39,14 @@ enum class ActivityKind {
     UNLOCK
 }
 
+enum class NavDirection {
+    STRAIGHT,
+    LEFT,
+    RIGHT,
+    UTURN,
+    ARRIVE
+}
+
 enum class AppFilterMode(val labelAr: String) {
     ALL_EXCEPT_BLOCKED("الكل ماعدا المقفول"),
     ONLY_SELECTED("التطبيقات المختارة فقط")
@@ -96,7 +104,14 @@ data class IslandActivity(
     val quickReplyText: String? = null,
     val isSimulated: Boolean = true,
     val canReply: Boolean = false,
-    val artworkVersion: Int = 0
+    val artworkVersion: Int = 0,
+    val navDirection: NavDirection = NavDirection.RIGHT,
+    val hasAnswerAction: Boolean = false,
+    val hasDeclineAction: Boolean = false,
+    val hasSnoozeAction: Boolean = false,
+    val hasStopAction: Boolean = false,
+    val hasToggleAction: Boolean = false,
+    val isFinished: Boolean = false
 )
 
 data class CalibrationConfig(
@@ -113,7 +128,10 @@ data class ActivityToggles(
     val downloadsEnabled: Boolean = true,
     val deliveryEnabled: Boolean = true,
     val rideEnabled: Boolean = true,
-    val sportsEnabled: Boolean = true
+    val sportsEnabled: Boolean = true,
+    val callsEnabled: Boolean = true,
+    val timersEnabled: Boolean = true,
+    val navigationEnabled: Boolean = true
 ) {
     fun isAllowed(kind: ActivityKind): Boolean = when (kind) {
         ActivityKind.MUSIC -> musicEnabled
@@ -122,6 +140,9 @@ data class ActivityToggles(
         ActivityKind.DELIVERY -> deliveryEnabled
         ActivityKind.RIDE -> rideEnabled
         ActivityKind.SPORTS -> sportsEnabled
+        ActivityKind.PHONE_CALL, ActivityKind.WHATSAPP_CALL -> callsEnabled
+        ActivityKind.TIMER, ActivityKind.STOPWATCH, ActivityKind.ALARM -> timersEnabled
+        ActivityKind.NAVIGATION -> navigationEnabled
         else -> true
     }
 }

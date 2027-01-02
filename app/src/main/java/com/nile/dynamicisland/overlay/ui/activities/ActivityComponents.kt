@@ -112,7 +112,7 @@ fun ActivityGlyph(
         ActivityKind.PHONE_CALL, ActivityKind.WHATSAPP_CALL -> PhoneIcon(primary, size)
         ActivityKind.TIMER, ActivityKind.STOPWATCH -> TimerGlyph(primary, size)
         ActivityKind.ALARM -> BellIcon(primary, size = size)
-        ActivityKind.NAVIGATION -> NavArrowIcon(primary, size)
+        ActivityKind.NAVIGATION -> NavArrowIcon(primary, size, direction = activity.navDirection)
         ActivityKind.MESSAGE -> MessageIcon(primary, size)
         ActivityKind.DELIVERY -> BoxDeliveryIcon(primary, size)
         ActivityKind.RIDE -> CarIcon(primary, size)
@@ -557,27 +557,29 @@ fun ExpandedActivityCard(
                             .background(accent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        TimerGlyph(accent, 22.dp)
+                        if (activity.isFinished) BellIcon(accent, size = 22.dp) else TimerGlyph(accent, 22.dp)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = activity.title,
-                            style = TextStyle(fontFamily = InterFontFamily, fontSize = 13.sp, color = Color(0xFF94A3B8))
+                            text = if (activity.isFinished) "${activity.title} • انتهى!" else activity.title,
+                            style = TextStyle(fontFamily = InterFontFamily, fontSize = 13.sp, color = if (activity.isFinished) accent else Color(0xFF94A3B8))
                         )
                         Text(
                             text = timeText,
                             style = tabularStyle(accent, 28.sp, FontWeight.Bold)
                         )
                     }
-                    CircleControlButton(
-                        size = 42.dp,
-                        containerColor = accent.copy(alpha = 0.22f),
-                        onClick = { onTogglePlayPause(activity.id) }
-                    ) {
-                        if (activity.isPlaying) PauseIcon(accent, 20.dp) else PlayIcon(accent, 20.dp)
+                    if (!activity.isFinished) {
+                        CircleControlButton(
+                            size = 42.dp,
+                            containerColor = accent.copy(alpha = 0.22f),
+                            onClick = { onTogglePlayPause(activity.id) }
+                        ) {
+                            if (activity.isPlaying) PauseIcon(accent, 20.dp) else PlayIcon(accent, 20.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
                     CircleControlButton(
                         size = 42.dp,
                         containerColor = Color.White.copy(alpha = 0.1f),
@@ -587,7 +589,17 @@ fun ExpandedActivityCard(
                     }
                 }
 
-                if (activity.progress != null) {
+                if (activity.isFinished) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillActionButton("غفوة 5 د", Color.White.copy(alpha = 0.14f), Color.White, Modifier.weight(1f)) {
+                            onSnoozeAlarm(activity.id)
+                        }
+                        PillActionButton("إيقاف", accent, Color.White, Modifier.weight(1f)) {
+                            onDismiss(activity.id)
+                        }
+                    }
+                } else if (activity.progress != null) {
                     Spacer(Modifier.height(10.dp))
                     ThinProgressBar(progress = activity.progress, color = accent)
                 }

@@ -37,13 +37,16 @@ class SettingsRepository(private val context: Context) {
         val HIGH_REFRESH_RATE = booleanPreferencesKey("high_refresh_rate")
         val PRIVACY_DOT = booleanPreferencesKey("privacy_dot_enabled")
 
-        // Phase 2: per-activity toggles & app filter
+        // Phase 2 & 3: per-activity toggles & app filter
         val ACT_MUSIC = booleanPreferencesKey("act_music_enabled")
         val ACT_MESSAGES = booleanPreferencesKey("act_messages_enabled")
         val ACT_DOWNLOADS = booleanPreferencesKey("act_downloads_enabled")
         val ACT_DELIVERY = booleanPreferencesKey("act_delivery_enabled")
         val ACT_RIDE = booleanPreferencesKey("act_ride_enabled")
         val ACT_SPORTS = booleanPreferencesKey("act_sports_enabled")
+        val ACT_CALLS = booleanPreferencesKey("act_calls_enabled")
+        val ACT_TIMERS = booleanPreferencesKey("act_timers_enabled")
+        val ACT_NAVIGATION = booleanPreferencesKey("act_navigation_enabled")
         val APP_FILTER_MODE = stringPreferencesKey("app_filter_mode")
         val SELECTED_PACKAGES = stringSetPreferencesKey("selected_packages")
         val BLOCKED_PACKAGES = stringSetPreferencesKey("blocked_packages")
@@ -79,7 +82,10 @@ class SettingsRepository(private val context: Context) {
                 downloadsEnabled = prefs[Keys.ACT_DOWNLOADS] ?: true,
                 deliveryEnabled = prefs[Keys.ACT_DELIVERY] ?: true,
                 rideEnabled = prefs[Keys.ACT_RIDE] ?: true,
-                sportsEnabled = prefs[Keys.ACT_SPORTS] ?: true
+                sportsEnabled = prefs[Keys.ACT_SPORTS] ?: true,
+                callsEnabled = prefs[Keys.ACT_CALLS] ?: true,
+                timersEnabled = prefs[Keys.ACT_TIMERS] ?: true,
+                navigationEnabled = prefs[Keys.ACT_NAVIGATION] ?: true
             ),
             appFilterMode = filterMode,
             selectedPackages = prefs[Keys.SELECTED_PACKAGES] ?: emptySet(),
@@ -147,6 +153,9 @@ class SettingsRepository(private val context: Context) {
             it[Keys.ACT_DELIVERY] = toggles.deliveryEnabled
             it[Keys.ACT_RIDE] = toggles.rideEnabled
             it[Keys.ACT_SPORTS] = toggles.sportsEnabled
+            it[Keys.ACT_CALLS] = toggles.callsEnabled
+            it[Keys.ACT_TIMERS] = toggles.timersEnabled
+            it[Keys.ACT_NAVIGATION] = toggles.navigationEnabled
         }
     }
 

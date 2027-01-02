@@ -135,24 +135,76 @@ fun TimerGlyph(color: Color, size: Dp = 18.dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun NavArrowIcon(color: Color, size: Dp = 18.dp, modifier: Modifier = Modifier) {
+fun NavArrowIcon(
+    color: Color,
+    size: Dp = 18.dp,
+    direction: com.nile.dynamicisland.core.model.NavDirection = com.nile.dynamicisland.core.model.NavDirection.RIGHT,
+    modifier: Modifier = Modifier
+) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
         val stroke = Stroke(width = w * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val path = Path().apply {
-            moveTo(w * 0.34f, h * 0.8f)
-            lineTo(w * 0.34f, h * 0.38f)
-            quadraticTo(w * 0.34f, h * 0.28f, w * 0.46f, h * 0.28f)
-            lineTo(w * 0.78f, h * 0.28f)
+        when (direction) {
+            com.nile.dynamicisland.core.model.NavDirection.RIGHT -> {
+                val path = Path().apply {
+                    moveTo(w * 0.34f, h * 0.8f)
+                    lineTo(w * 0.34f, h * 0.38f)
+                    quadraticTo(w * 0.34f, h * 0.28f, w * 0.46f, h * 0.28f)
+                    lineTo(w * 0.78f, h * 0.28f)
+                }
+                drawPath(path, color = color, style = stroke)
+                val head = Path().apply {
+                    moveTo(w * 0.62f, h * 0.14f)
+                    lineTo(w * 0.80f, h * 0.28f)
+                    lineTo(w * 0.62f, h * 0.42f)
+                }
+                drawPath(head, color = color, style = stroke)
+            }
+            com.nile.dynamicisland.core.model.NavDirection.LEFT -> {
+                val path = Path().apply {
+                    moveTo(w * 0.66f, h * 0.8f)
+                    lineTo(w * 0.66f, h * 0.38f)
+                    quadraticTo(w * 0.66f, h * 0.28f, w * 0.54f, h * 0.28f)
+                    lineTo(w * 0.22f, h * 0.28f)
+                }
+                drawPath(path, color = color, style = stroke)
+                val head = Path().apply {
+                    moveTo(w * 0.38f, h * 0.14f)
+                    lineTo(w * 0.20f, h * 0.28f)
+                    lineTo(w * 0.38f, h * 0.42f)
+                }
+                drawPath(head, color = color, style = stroke)
+            }
+            com.nile.dynamicisland.core.model.NavDirection.UTURN -> {
+                val path = Path().apply {
+                    moveTo(w * 0.68f, h * 0.8f)
+                    lineTo(w * 0.68f, h * 0.34f)
+                    cubicTo(w * 0.68f, h * 0.14f, w * 0.32f, h * 0.14f, w * 0.32f, h * 0.34f)
+                    lineTo(w * 0.32f, h * 0.72f)
+                }
+                drawPath(path, color = color, style = stroke)
+                val head = Path().apply {
+                    moveTo(w * 0.18f, h * 0.58f)
+                    lineTo(w * 0.32f, h * 0.74f)
+                    lineTo(w * 0.46f, h * 0.58f)
+                }
+                drawPath(head, color = color, style = stroke)
+            }
+            com.nile.dynamicisland.core.model.NavDirection.ARRIVE -> {
+                drawCircle(color = color, radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.44f), style = stroke)
+                drawCircle(color = color, radius = w * 0.12f, center = Offset(w * 0.5f, h * 0.44f))
+            }
+            com.nile.dynamicisland.core.model.NavDirection.STRAIGHT -> {
+                drawLine(color, Offset(w * 0.5f, h * 0.82f), Offset(w * 0.5f, h * 0.2f), stroke.width, StrokeCap.Round)
+                val head = Path().apply {
+                    moveTo(w * 0.3f, h * 0.38f)
+                    lineTo(w * 0.5f, h * 0.18f)
+                    lineTo(w * 0.7f, h * 0.38f)
+                }
+                drawPath(head, color = color, style = stroke)
+            }
         }
-        drawPath(path, color = color, style = stroke)
-        val head = Path().apply {
-            moveTo(w * 0.62f, h * 0.14f)
-            lineTo(w * 0.80f, h * 0.28f)
-            lineTo(w * 0.62f, h * 0.42f)
-        }
-        drawPath(head, color = color, style = stroke)
     }
 }
 

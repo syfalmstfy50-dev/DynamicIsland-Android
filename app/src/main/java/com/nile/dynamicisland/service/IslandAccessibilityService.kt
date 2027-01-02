@@ -116,12 +116,10 @@ class IslandAccessibilityService : AccessibilityService(),
                 cutoutFlow
             ) { ui, settings, cutout ->
                 val hideForLandscape = settings.autoHideLandscape && cutout.isLandscape
-                if (hideForLandscape && !ui.isHiddenByFullscreen) {
-                    IslandStateHolder.setHiddenByFullscreen(true)
-                } else if (!hideForLandscape && ui.isHiddenByFullscreen && !settings.autoHideFullscreen) {
-                    IslandStateHolder.setHiddenByFullscreen(false)
+                if (hideForLandscape != ui.isHiddenByFullscreen) {
+                    IslandStateHolder.setHiddenByFullscreen(hideForLandscape)
                 }
-                val shouldShow = settings.enabled && !ui.isHiddenByFullscreen &&
+                val shouldShow = settings.enabled && !hideForLandscape &&
                     !(ui.mode == IslandMode.IDLE && !settings.showIdlePill)
                 WindowLayoutKey(
                     mode = ui.mode,
@@ -250,10 +248,14 @@ class IslandAccessibilityService : AccessibilityService(),
                         },
                         onTogglePlayPause = { id ->
                             app.haptics.tap()
+                            val act = uiState.activities.firstOrNull { it.id == id }
                             if (id == MediaControllerBridge.LIVE_MUSIC_ID) {
                                 if (!MediaControllerBridge.togglePlayPause()) {
                                     IslandStateHolder.togglePlayPause(id)
                                 }
+                            } else if (act != null && !act.isSimulated && act.hasToggleAction) {
+                                NotificationActionRegistry.toggleTimerOrStopwatch(id)
+                                IslandStateHolder.togglePlayPause(id)
                             } else {
                                 IslandStateHolder.togglePlayPause(id)
                             }
@@ -282,14 +284,33 @@ class IslandAccessibilityService : AccessibilityService(),
                         },
                         onAcceptCall = { id ->
                             app.haptics.tap()
-                            IslandStateHolder.acceptCall(id)
+                            val act = uiState.activities.firstOrNull { it.id == id }
+                            if (act != null && !act.isSimulated) {
+                                if (!NotificationActionRegistry.answerCall(id)) {
+                                    openActivityApp(act)
+                                } else {
+                                    IslandStateHolder.acceptCall(id)
+                                }
+                            } else {
+                                IslandStateHolder.acceptCall(id)
+                            }
                         },
                         onEndCall = { id ->
                             app.haptics.collapse()
+                            val act = uiState.activities.firstOrNull { it.id == id }
+                            if (act != null && !act.isSimulated) {
+                                if (!NotificationActionRegistry.declineOrEndCall(id)) {
+                                    openActivityApp(act)
+                                }
+                            }
                             IslandStateHolder.endOrDeclineCall(id)
                         },
                         onSnoozeAlarm = { id ->
                             app.haptics.tap()
+                            val act = uiState.activities.firstOrNull { it.id == id }
+                            if (act != null && !act.isSimulated && act.hasSnoozeAction) {
+                                NotificationActionRegistry.snoozeAlarm(id)
+                            }
                             IslandStateHolder.snoozeAlarm(id)
                         },
                         onQuickReply = { id, text ->
@@ -319,6 +340,10 @@ class IslandAccessibilityService : AccessibilityService(),
                         },
                         onDismissActivity = { id ->
                             app.haptics.collapse()
+                            val act = uiState.activities.firstOrNull { it.id == id }
+                            if (act != null && !act.isSimulated && act.hasStopAction) {
+                                NotificationActionRegistry.stopAlarmOrTimer(id)
+                            }
                             IslandStateHolder.removeActivity(id)
                         },
                         onOpenApp = { act ->

@@ -22,8 +22,8 @@ android {
         applicationId = "com.nile.dynamicisland"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1-phase2-fix"
+        versionCode = 4
+        versionName = "0.3.0-phase3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

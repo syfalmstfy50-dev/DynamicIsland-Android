@@ -120,7 +120,7 @@ fun SettingsScreen(
                             )
                         )
                         Text(
-                            text = "المرحلة 2 • إصدار ${BuildConfig.VERSION_NAME}",
+                            text = "المرحلة 3 • إصدار ${BuildConfig.VERSION_NAME}",
                             style = TextStyle(
                                 fontFamily = InterFontFamily,
                                 fontSize = 12.sp,
@@ -389,7 +389,16 @@ private fun ActivitiesAndAppsTab(
             }
         }
 
-        SectionCard(title = "الأنشطة الحقيقية (المرحلة 2)") {
+        SectionCard(title = "الأنشطة الحقيقية (المرحلة 2 و 3)") {
+            SettingToggleRow("المكالمات (تليفون + واتساب) — جديد!", "عرض المتصل، رد، رفض، إنهاء، وعداد الوقت", t.callsEnabled) {
+                onUpdateToggles(t.copy(callsEnabled = it))
+            }
+            SettingToggleRow("التايمرات والستوب ووتش والمنبهات — جديد!", "تشغيل أكتر من تايمر، إيقاف مؤقت، وغفوة/إيقاف", t.timersEnabled) {
+                onUpdateToggles(t.copy(timersEnabled = it))
+            }
+            SettingToggleRow("ملاحة Google Maps — جديد!", "سهم الاتجاه والمسافة والوقت المتبقي", t.navigationEnabled) {
+                onUpdateToggles(t.copy(navigationEnabled = it))
+            }
             SettingToggleRow("الموسيقى والميديا (MediaSession)", "غلاف الألبوم، موجة صوتية ملونة، تحكم وتقديم", t.musicEnabled) {
                 onUpdateToggles(t.copy(musicEnabled = it))
             }
@@ -407,6 +416,25 @@ private fun ActivitiesAndAppsTab(
             }
             SettingToggleRow("نتائج المباريات الحية", "Sofascore، FotMob، 365Scores، FilGoal", t.sportsEnabled) {
                 onUpdateToggles(t.copy(sportsEnabled = it))
+            }
+        }
+
+        SectionCard(title = "تايمر وستوب ووتش مدمج (سريع)") {
+            Text(
+                "تقدر تشغّل أكتر من تايمر حقيقي جوّا الجزيرة مباشرة، حتى لو ساعة XOS بتخفي العد التنازلي في الإشعار:",
+                style = TextStyle(fontFamily = InterFontFamily, fontSize = 11.sp, color = IslandColors.TextSecondary)
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SimChip("1 د", IslandColors.AccentOrange) { IslandStateHolder.startBuiltInTimer("تايمر 1 دقيقة", 60L) }
+                SimChip("3 د", IslandColors.AccentOrange) { IslandStateHolder.startBuiltInTimer("تايمر الشاي", 180L) }
+                SimChip("5 د", IslandColors.AccentOrange) { IslandStateHolder.startBuiltInTimer("تايمر 5 دقائق", 300L) }
+                SimChip("10 د", IslandColors.AccentOrange) { IslandStateHolder.startBuiltInTimer("تايمر 10 دقائق", 600L) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SimChip("تشغيل ستوب ووتش", Color(0xFFFBBF24)) { IslandStateHolder.startBuiltInStopwatch() }
+                SimChip("تايمر تجريبي 10 ثواني", Color(0xFFF43F5E)) { IslandStateHolder.startBuiltInTimer("اختبار تنبيه", 10L) }
             }
         }
 

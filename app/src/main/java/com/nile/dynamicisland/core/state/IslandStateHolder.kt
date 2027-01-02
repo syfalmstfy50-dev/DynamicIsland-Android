@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 object IslandStateHolder {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -26,6 +27,8 @@ object IslandStateHolder {
     private var transientJob: Job? = null
     private var tickerJob: Job? = null
     private var feedbackJob: Job? = null
+    private val autoDismissJobs = mutableMapOf<String, Job>()
+    private val localTimerCounter = AtomicInteger(1)
 
     init {
         startTickerIfNeeded()
@@ -64,6 +67,7 @@ object IslandStateHolder {
             return
         }
 
+        autoDismissJobs.remove(activity.id)?.cancel()
         _state.update { current ->
             val updatedList = IslandLayoutCalculator.enforceActivityLimit(current.activities, activity)
             val newIndex = updatedList.indexOfFirst { it.id == activity.id }.coerceAtLeast(0)
@@ -83,7 +87,11 @@ object IslandStateHolder {
         startTickerIfNeeded()
     }
 
-    fun upsertLiveActivity(activity: IslandActivity) {
+    /**
+     * Upserts a real live MediaSession / Notification activity without jarring collapse
+     * if the user currently has the island expanded. Cancels previous auto-dismiss job per id.
+     */
+    fun upsertLiveActivity(activity: IslandActivity, expandIfUrgent: Boolean = false) {
         _state.update { current ->
             val existingIdx = current.activities.indexOfFirst { it.id == activity.id }
             val updatedList = if (existingIdx >= 0) {
@@ -92,13 +100,14 @@ object IslandStateHolder {
                 IslandLayoutCalculator.enforceActivityLimit(current.activities, activity)
             }
 
-            val nextIndex = if (existingIdx >= 0) {
-                current.activeIndex.coerceIn(0, (updatedList.size - 1).coerceAtLeast(0))
-            } else {
-                updatedList.indexOfFirst { it.id == activity.id }.coerceAtLeast(0)
+            val nextIndex = when {
+                expandIfUrgent -> updatedList.indexOfFirst { it.id == activity.id }.coerceAtLeast(0)
+                existingIdx >= 0 -> current.activeIndex.coerceIn(0, (updatedList.size - 1).coerceAtLeast(0))
+                else -> updatedList.indexOfFirst { it.id == activity.id }.coerceAtLeast(0)
             }
 
             val targetMode = when {
+                expandIfUrgent -> IslandMode.EXPANDED
                 current.mode == IslandMode.EXPANDED -> IslandMode.EXPANDED
                 updatedList.size >= 2 -> IslandMode.SPLIT
                 updatedList.size == 1 -> IslandMode.COMPACT
@@ -111,11 +120,14 @@ object IslandStateHolder {
                 mode = targetMode
             )
         }
-        // Auto-dismiss transient incoming message notifications unless user expanded the card
+
+        // Bug fix: cancel previous dismiss timer for the same id so fresh updates aren't wiped early!
+        autoDismissJobs.remove(activity.id)?.cancel()
         val dismissMs = activity.autoDismissMs
         if (dismissMs != null && dismissMs > 0L) {
-            scope.launch {
+            autoDismissJobs[activity.id] = scope.launch {
                 delay(dismissMs)
+                autoDismissJobs.remove(activity.id)
                 val snap = _state.value
                 if (snap.mode != IslandMode.EXPANDED) {
                     removeActivity(activity.id)
@@ -125,7 +137,47 @@ object IslandStateHolder {
         startTickerIfNeeded()
     }
 
+    fun startBuiltInTimer(label: String, durationSeconds: Long) {
+        val safeSec = durationSeconds.coerceAtLeast(5L)
+        val num = localTimerCounter.getAndIncrement()
+        val activity = IslandActivity(
+            id = "local_timer_$num",
+            kind = ActivityKind.TIMER,
+            source = ActivitySource.APP,
+            title = label.ifBlank { "تايمر $num" },
+            subtitle = "متبقي",
+            accentHex = 0xFFFB923C,
+            secondaryAccentHex = 0xFFFACC15,
+            remainingSeconds = safeSec,
+            durationSeconds = safeSec,
+            progress = 0f,
+            isPlaying = true,
+            isSimulated = false
+        )
+        pushActivity(activity)
+        showFeedback("تم تشغيل ${activity.title}")
+    }
+
+    fun startBuiltInStopwatch() {
+        val activity = IslandActivity(
+            id = "local_stopwatch",
+            kind = ActivityKind.STOPWATCH,
+            source = ActivitySource.APP,
+            title = "ستوب ووتش",
+            subtitle = "شغّال",
+            accentHex = 0xFFFBBF24,
+            secondaryAccentHex = 0xFFF59E0B,
+            elapsedSeconds = 0L,
+            isPlaying = true,
+            isSimulated = false
+        )
+        pushActivity(activity)
+        showFeedback("تم تشغيل الستوب ووتش")
+    }
+
     fun simulateSplitDemo() {
+        autoDismissJobs.values.forEach { it.cancel() }
+        autoDismissJobs.clear()
         _state.update {
             val list = listOf(ActivitySimulator.music(), ActivitySimulator.timer())
             it.copy(
@@ -140,6 +192,8 @@ object IslandStateHolder {
     }
 
     fun simulateThreeActivitiesDemo() {
+        autoDismissJobs.values.forEach { it.cancel() }
+        autoDismissJobs.clear()
         _state.update {
             val list = listOf(
                 ActivitySimulator.music(),
@@ -158,6 +212,7 @@ object IslandStateHolder {
     }
 
     fun removeActivity(id: String) {
+        autoDismissJobs.remove(id)?.cancel()
         _state.update { current ->
             val updated = current.activities.filterNot { it.id == id }
             val nextIdx = if (updated.isEmpty()) 0 else current.activeIndex.coerceIn(0, updated.lastIndex)
@@ -177,6 +232,8 @@ object IslandStateHolder {
 
     fun clearAll() {
         transientJob?.cancel()
+        autoDismissJobs.values.forEach { it.cancel() }
+        autoDismissJobs.clear()
         _state.value = IslandUiState(mode = IslandMode.IDLE)
     }
 
@@ -227,7 +284,14 @@ object IslandStateHolder {
         _state.update { current ->
             current.copy(
                 activities = current.activities.map {
-                    if (it.id == id) it.copy(isPlaying = !it.isPlaying) else it
+                    if (it.id == id) it.copy(
+                        isPlaying = !it.isPlaying,
+                        subtitle = when (it.kind) {
+                            ActivityKind.STOPWATCH -> if (!it.isPlaying) "شغّال" else "متوقف مؤقتاً"
+                            ActivityKind.TIMER -> if (!it.isPlaying) "متبقي" else "متوقف مؤقتاً"
+                            else -> it.subtitle
+                        }
+                    ) else it
                 }
             )
         }
@@ -271,8 +335,13 @@ object IslandStateHolder {
     }
 
     fun snoozeAlarm(id: String) {
+        val existing = _state.value.activities.firstOrNull { it.id == id }
         removeActivity(id)
-        showFeedback("غفوة 5 دقائق")
+        if (existing != null && existing.id.startsWith("local_timer_")) {
+            startBuiltInTimer("${existing.title} (غفوة)", 300L)
+        } else {
+            showFeedback("غفوة 5 دقائق")
+        }
     }
 
     fun sendQuickReply(id: String, text: String) {
@@ -308,7 +377,7 @@ object IslandStateHolder {
                 val needsTick = snap.activities.any {
                     when (it.kind) {
                         ActivityKind.MUSIC -> it.isPlaying && it.durationSeconds > 0
-                        ActivityKind.TIMER -> it.isPlaying && it.remainingSeconds > 0
+                        ActivityKind.TIMER -> it.isPlaying && !it.isFinished && it.remainingSeconds > 0
                         ActivityKind.STOPWATCH -> it.isPlaying
                         ActivityKind.SCREEN_RECORD -> it.isPlaying
                         ActivityKind.PHONE_CALL, ActivityKind.WHATSAPP_CALL -> it.isCallActive
@@ -318,46 +387,61 @@ object IslandStateHolder {
                 }
                 if (!needsTick) continue
 
+                var timerJustFinished = false
                 _state.update { current ->
-                    current.copy(
-                        activities = current.activities.map { act ->
-                            when (act.kind) {
-                                ActivityKind.MUSIC -> if (act.isPlaying && act.durationSeconds > 0) {
-                                    val nextElapsed = if (act.elapsedSeconds + 1 >= act.durationSeconds) 0L else act.elapsedSeconds + 1
-                                    act.copy(
-                                        elapsedSeconds = nextElapsed,
-                                        progress = nextElapsed.toFloat() / act.durationSeconds.toFloat()
-                                    )
-                                } else act
+                    val updated = current.activities.map { act ->
+                        when (act.kind) {
+                            ActivityKind.MUSIC -> if (act.isPlaying && act.durationSeconds > 0) {
+                                val nextElapsed = if (act.elapsedSeconds + 1 >= act.durationSeconds) 0L else act.elapsedSeconds + 1
+                                act.copy(
+                                    elapsedSeconds = nextElapsed,
+                                    progress = nextElapsed.toFloat() / act.durationSeconds.toFloat()
+                                )
+                            } else act
 
-                                ActivityKind.TIMER -> if (act.isPlaying && act.remainingSeconds > 0) {
-                                    val nextRem = (act.remainingSeconds - 1).coerceAtLeast(0L)
-                                    val prog = if (act.durationSeconds > 0) 1f - (nextRem.toFloat() / act.durationSeconds) else 0f
+                            ActivityKind.TIMER -> if (act.isPlaying && !act.isFinished && act.remainingSeconds > 0) {
+                                val nextRem = (act.remainingSeconds - 1).coerceAtLeast(0L)
+                                val prog = if (act.durationSeconds > 0) 1f - (nextRem.toFloat() / act.durationSeconds) else 0f
+                                if (nextRem == 0L) {
+                                    timerJustFinished = true
+                                    act.copy(
+                                        remainingSeconds = 0L,
+                                        progress = 1f,
+                                        isPlaying = false,
+                                        isFinished = true,
+                                        accentHex = 0xFFF43F5E,
+                                        subtitle = "انتهى الوقت! ⏰"
+                                    )
+                                } else {
                                     act.copy(remainingSeconds = nextRem, progress = prog.coerceIn(0f, 1f))
-                                } else act
+                                }
+                            } else act
 
-                                ActivityKind.STOPWATCH, ActivityKind.SCREEN_RECORD -> if (act.isPlaying) {
-                                    act.copy(elapsedSeconds = act.elapsedSeconds + 1)
-                                } else act
+                            ActivityKind.STOPWATCH, ActivityKind.SCREEN_RECORD -> if (act.isPlaying) {
+                                act.copy(elapsedSeconds = act.elapsedSeconds + 1)
+                            } else act
 
-                                ActivityKind.PHONE_CALL, ActivityKind.WHATSAPP_CALL -> if (act.isCallActive) {
-                                    act.copy(elapsedSeconds = act.elapsedSeconds + 1)
-                                } else act
+                            ActivityKind.PHONE_CALL, ActivityKind.WHATSAPP_CALL -> if (act.isCallActive) {
+                                act.copy(elapsedSeconds = act.elapsedSeconds + 1)
+                            } else act
 
-                                ActivityKind.DOWNLOAD -> if (act.isSimulated) {
-                                    val cur = act.progress ?: 0f
-                                    val next = (cur + 0.02f).coerceAtMost(1f)
-                                    val pct = (next * 100).toInt()
-                                    act.copy(
-                                        progress = next,
-                                        rightText = "$pct%",
-                                        subtitle = if (next >= 1f) "اكتمل التحميل ✓" else "%.1f MB / 62.0 MB".format(next * 62f)
-                                    )
-                                } else act
+                            ActivityKind.DOWNLOAD -> if (act.isSimulated) {
+                                val cur = act.progress ?: 0f
+                                val next = (cur + 0.02f).coerceAtMost(1f)
+                                val pct = (next * 100).toInt()
+                                act.copy(
+                                    progress = next,
+                                    rightText = "$pct%",
+                                    subtitle = if (next >= 1f) "اكتمل التحميل ✓" else "%.1f MB / 62.0 MB".format(next * 62f)
+                                )
+                            } else act
 
-                                else -> act
-                            }
+                            else -> act
                         }
+                    }
+                    current.copy(
+                        activities = updated,
+                        mode = if (timerJustFinished) IslandMode.EXPANDED else current.mode
                     )
                 }
             }

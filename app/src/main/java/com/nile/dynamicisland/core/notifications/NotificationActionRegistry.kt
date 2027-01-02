@@ -11,14 +11,20 @@ data class StoredNotificationAction(
     val contentIntent: PendingIntent? = null,
     val replyIntent: PendingIntent? = null,
     val remoteInputs: Array<RemoteInput>? = null,
-    val primaryInputKey: String? = null
+    val primaryInputKey: String? = null,
+    val answerIntent: PendingIntent? = null,
+    val declineIntent: PendingIntent? = null,
+    val snoozeIntent: PendingIntent? = null,
+    val stopIntent: PendingIntent? = null,
+    val toggleIntent: PendingIntent? = null
 ) {
     val canReply: Boolean
         get() = replyIntent != null && !remoteInputs.isNullOrEmpty() && !primaryInputKey.isNullOrBlank()
 }
 
 /**
- * Holds live PendingIntents for active notification-driven activities (open app + RemoteInput quick reply).
+ * Holds live PendingIntents for active notification-driven activities:
+ * open app, RemoteInput quick reply, call Answer/Decline/End, alarm Snooze/Stop, timer Pause/Resume/Stop.
  */
 object NotificationActionRegistry {
     private const val MAX_ENTRIES = 32
@@ -41,10 +47,17 @@ object NotificationActionRegistry {
         map.clear()
     }
 
-    fun openContentIntent(activityId: String): Boolean {
-        val intent = map[activityId]?.contentIntent ?: return false
+    fun openContentIntent(activityId: String): Boolean = sendSimple(map[activityId]?.contentIntent)
+    fun answerCall(activityId: String): Boolean = sendSimple(map[activityId]?.answerIntent)
+    fun declineOrEndCall(activityId: String): Boolean = sendSimple(map[activityId]?.declineIntent)
+    fun snoozeAlarm(activityId: String): Boolean = sendSimple(map[activityId]?.snoozeIntent)
+    fun stopAlarmOrTimer(activityId: String): Boolean = sendSimple(map[activityId]?.stopIntent)
+    fun toggleTimerOrStopwatch(activityId: String): Boolean = sendSimple(map[activityId]?.toggleIntent)
+
+    private fun sendSimple(pi: PendingIntent?): Boolean {
+        if (pi == null) return false
         return runCatching {
-            intent.send()
+            pi.send()
             true
         }.getOrDefault(false)
     }

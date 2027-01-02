@@ -110,4 +110,88 @@ class NotificationClassifierTest {
         assertTrue(selectedMode.isPackageAllowed("com.whatsapp"))
         assertFalse(selectedMode.isPackageAllowed("com.other.app"))
     }
+
+    @Test
+    fun classifiesPhoneAndWhatsappCalls() {
+        val phoneCall = NotificationMeta(
+            packageName = "com.google.android.dialer",
+            title = "أحمد محمود",
+            text = "Incoming call",
+            category = "call",
+            isOngoing = true,
+            isCallStyle = true,
+            hasAnswerAction = true,
+            hasDeclineAction = true
+        )
+        assertEquals(ActivityKind.PHONE_CALL, NotificationClassifier.classify(phoneCall))
+
+        val waCall = NotificationMeta(
+            packageName = "com.whatsapp",
+            title = "سارة علي",
+            text = "مكالمة صوتية واردة",
+            isOngoing = true,
+            hasAnswerAction = true,
+            hasDeclineAction = true
+        )
+        assertEquals(ActivityKind.WHATSAPP_CALL, NotificationClassifier.classify(waCall))
+    }
+
+    @Test
+    fun classifiesAlarmsTimersAndStopwatch() {
+        val alarm = NotificationMeta(
+            packageName = "com.transsion.deskclock",
+            title = "منبه الفجر",
+            text = "05:15 ص",
+            category = "alarm",
+            hasSnoozeAction = true,
+            hasStopAction = true
+        )
+        assertEquals(ActivityKind.ALARM, NotificationClassifier.classify(alarm))
+
+        val timer = NotificationMeta(
+            packageName = "com.google.android.deskclock",
+            title = "Timer",
+            text = "02:30",
+            isOngoing = true,
+            usesChronometer = true,
+            isCountDownChronometer = true
+        )
+        assertEquals(ActivityKind.TIMER, NotificationClassifier.classify(timer))
+        assertEquals(150L, NotificationClassifier.extractSecondsFromText("02:30"))
+
+        val sw = NotificationMeta(
+            packageName = "com.google.android.deskclock",
+            title = "Stopwatch",
+            text = "01:05",
+            isOngoing = true,
+            usesChronometer = true,
+            isCountDownChronometer = false
+        )
+        assertEquals(ActivityKind.STOPWATCH, NotificationClassifier.classify(sw))
+    }
+
+    @Test
+    fun classifiesGoogleMapsNavigationAndDirections() {
+        val mapsAr = NotificationMeta(
+            packageName = "com.google.android.apps.maps",
+            title = "انعطف يميناً بعد 250 م",
+            text = "شارع التسعين • 14 د",
+            category = "navigation",
+            isOngoing = true
+        )
+        assertEquals(ActivityKind.NAVIGATION, NotificationClassifier.classify(mapsAr))
+        assertEquals("250 م", NotificationClassifier.extractCompactRightText(ActivityKind.NAVIGATION, mapsAr))
+        assertEquals(
+            com.nile.dynamicisland.core.model.NavDirection.RIGHT,
+            NotificationClassifier.parseNavDirection("${mapsAr.title} ${mapsAr.text}")
+        )
+        assertEquals(
+            com.nile.dynamicisland.core.model.NavDirection.LEFT,
+            NotificationClassifier.parseNavDirection("Turn left in 100 m")
+        )
+        assertEquals(
+            com.nile.dynamicisland.core.model.NavDirection.UTURN,
+            NotificationClassifier.parseNavDirection("استدر للخلف عند الدوار")
+        )
+    }
 }
